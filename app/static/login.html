@@ -6,39 +6,48 @@
 <title>Sign in · HireDesk</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <style>
-:root { --bg: #F2F3EF; --surface: #FFFFFF; --surface-2: #E9ECE6; --ink: #16201B; --muted: #5B6760; --line: #D7DCD4;
-  --accent: #1D5C50; --accent-ink: #FFFFFF; --bad: #BE3B27; --bad-soft: #FBE6E1;
-  --f-display: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif; --f-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: light; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0F1412; --surface: #161C19; --surface-2: #1D2521; --ink: #E5EBE7; --muted: #98A49D; --line: #2A3430;
-  --accent: #5FBFA9; --accent-ink: #0B1210; --bad: #F2806C; --bad-soft: #33201C; color-scheme: dark; } }
+:root { --bg: #F5F5F7; --surface: #FFFFFF; --ink: #1D1D1F; --muted: #6E6E73; --line: #D2D2D7;
+  --accent: #0071E3; --accent-ink: #FFFFFF; --bad: #D70015; --bad-soft: #FFECEE;
+  --shadow: 0 1px 2px rgb(0 0 0 / .04), 0 12px 40px rgb(0 0 0 / .08);
+  --f: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000000; --surface: #1C1C1E; --ink: #F5F5F7; --muted: #98989D; --line: #424245;
+  --accent: #0A84FF; --bad: #FF453A; --bad-soft: #3A1715; --shadow: none; color-scheme: dark; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; display: grid; place-items: center;
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f); font-size: 15px; letter-spacing: -.01em; -webkit-font-smoothing: antialiased;
+  min-height: 100vh; display: grid; place-items: center;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-main { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 22px; padding-block: 32px; }
-.brand { display: flex; align-items: center; gap: 12px; }
-.mark { width: 40px; height: 40px; border-radius: 11px; background: var(--ink); color: var(--bg); display: grid; place-items: center; font-family: var(--f-display); font-weight: 700; }
-.brand h1 { font-family: var(--f-display); font-size: 22px; margin: 0; letter-spacing: -.01em; }
-.brand p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-form { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
-label { font-size: 13px; font-weight: 600; display: flex; flex-direction: column; gap: 6px; }
-input { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 10px 12px; }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button { font: inherit; font-weight: 600; border: 0; border-radius: 9px; padding: 11px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+main { width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: stretch; gap: 22px; padding-block: 40px; }
+.brand { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.mark { width: 64px; height: 64px; border-radius: 15px; background: linear-gradient(160deg, #3B9BFF 0%, #0071E3 55%, #5856D6 100%); color: #fff;
+  display: grid; place-items: center; font-weight: 700; font-size: 24px; letter-spacing: -.03em;
+  box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .25), 0 8px 24px rgb(0 113 227 / .3); }
+.brand h1 { font-size: 28px; font-weight: 700; margin: 0; letter-spacing: -.03em; }
+.brand p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
+form { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+@media (prefers-color-scheme: dark) { form { border: .5px solid rgb(255 255 255 / .08); } }
+label { font-size: 13px; font-weight: 500; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+input { font: inherit; color: var(--ink); border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 12px 14px; font-size: 16px;
+  transition: border-color .15s, box-shadow .15s; }
+input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+button { font: inherit; font-weight: 600; font-size: 16px; border: 0; border-radius: 980px; padding: 13px; margin-top: 4px; background: var(--accent); color: var(--accent-ink);
+  cursor: pointer; transition: background .15s; }
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, #000); }
+button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
 button:disabled { opacity: .6; cursor: default; }
-.err { background: var(--bad-soft); color: var(--bad); border-radius: 9px; padding: 9px 12px; font-size: 13.5px; }
-.lead { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
-.foot { color: var(--muted); font-size: 12.5px; text-align: center; margin: 0; }
+.err { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+.lead { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; text-align: center; }
+.foot { color: var(--muted); font-size: 13px; text-align: center; margin: 0; }
 </style>
 </head>
 <body>
 <main>
   <div class="brand">
     <div class="mark" aria-hidden="true">HD</div>
-    <div><h1>HireDesk</h1><p>Hiring console</p></div>
+    <div><h1>Sign in to HireDesk</h1><p>Your AI hiring team</p></div>
   </div>
   <form id="setup" novalidate hidden>
     <p class="lead">First start: create the HR admin account. You can add everyone else from Settings → Users.</p>
@@ -61,6 +70,7 @@ button:disabled { opacity: .6; cursor: default; }
 <script>
   fetch("/auth/setup").then(r => r.ok ? r.json() : null).then(s => {
     if (!s || !s.needs_setup) return;
+    document.querySelector(".brand h1").textContent = "Set up HireDesk";
     document.getElementById("f").hidden = true;
     document.querySelector(".foot").hidden = true;
     if (s.allowed) { document.getElementById("setup").hidden = false; document.getElementById("sEmail").focus(); }
