@@ -23,7 +23,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 1. Open http://localhost:8000. With no users yet, the sign-in page asks you to **create the first HR admin**.
    This works only on the computer running the server; on a hosted server, set `ADMIN_EMAIL` and
    `ADMIN_PASSWORD` in the environment before the first start instead.
-2. Go to Settings → **AI model** and paste an Anthropic API key (from the Anthropic Console → API keys).
+2. Go to Settings → **AI model**, pick a provider and model, and paste its API key (see "Choosing the AI model").
    **Test connection** checks it without spending tokens. Until a key is saved, the console shows a banner and
    runs stop with a message saying where to add it.
 3. Connect your HRMS, job boards, email and calendar in the other Settings sections. Practice connectors with
@@ -39,10 +39,29 @@ their own on first sign-in.
   git-ignored). In production, put them in a secret manager behind the same `SecretStore` interface
   (`app/integrations/store.py`).
 - Keys are write-only: no API response, page or audit-log entry ever contains one.
-- Settings has a box for every key: AI model (Claude), Hiring system, Naukri Resdex, Email, Calendar and each
+- Settings has a box for every key: AI model (Claude, OpenAI, Gemini or another provider), Hiring system, Naukri Resdex, Email, Calendar and each
   job board. A key saved in Settings takes the place of the matching `.env` value without a restart.
 - `.env`, `.secrets/` and `.data/` (users, JDs, pipeline) are git-ignored. `tests/test_llm_key.py` fails if a
   file that would be published contains something that looks like an Anthropic key.
+
+### Choosing the AI model
+
+Settings → **AI model** picks the provider and model the agents use. The change applies to the next model
+call, with no restart. Each provider keeps its own key.
+
+| Provider | How it connects | Key from |
+| --- | --- | --- |
+| Anthropic Claude (default) | Anthropic SDK: prompt caching, effort levels, refusal fallback | Anthropic Console, or `ANTHROPIC_API_KEY` |
+| OpenAI | OpenAI-compatible adapter | platform.openai.com, or `OPENAI_API_KEY` |
+| Google Gemini | Gemini's OpenAI-compatible endpoint | Google AI Studio, or `GEMINI_API_KEY` |
+| Other OpenAI-compatible API | You enter the API address: Azure OpenAI, Groq, Mistral, OpenRouter, DeepSeek, or a local Ollama/vLLM server (`http://localhost:11434/v1`) | The provider, if it needs one |
+
+- **Test connection** lists the provider's models, so it checks the key and the model name without spending tokens.
+- Costs: Claude prices are built in. For other models, enter the input and output price per million tokens
+  under "Cost tracking"; without them, runs show tokens but no cost.
+- The agents were built and checked on Claude. Weaker models can stop early or misread tool results, so try
+  a new model on practice requests first. Approvals still guard every post, email and booking whatever the model.
+- With a non-Claude model, pasted JDs are structured by the rule-based parser instead of the model.
 
 ### Sign-in
 
@@ -179,7 +198,7 @@ unusual API gets a small class, like `IndeedBoard`.
 
 | Value | What runs |
 | --- | --- |
-| `claude` | Real agents on Claude. Key from Settings → AI model; else `ANTHROPIC_API_KEY`; else `ant auth login` |
+| `claude` | Real agents on the provider and model chosen in Settings → AI model (Claude by default) |
 | `demo` | No model: scripted decisions drive the real tools, approvals and events. For trying the console |
 | `offline` | No model calls at all; chat returns a placeholder |
 
@@ -195,6 +214,8 @@ unusual API gets a small class, like `IndeedBoard`.
 | `app/agent/events.py` | Run events, streamed to the console over SSE |
 | `app/static/console.html` | The agent console |
 | `app/llm/demo.py` | `DemoProvider` for `LLM_PROVIDER=demo` |
+| `app/llm/router.py`, `app/llm/keys.py` | Sends each model call to the provider chosen in Settings; per-provider keys and model |
+| `app/llm/openai_compat.py` | Adapter for any OpenAI-compatible Chat Completions API (OpenAI, Gemini, Azure, Groq, Ollama…) |
 | `app/llm/gateway.py` | `LLMProvider` interface and `ClaudeProvider` (Claude Opus 5.5, effort `medium`, prompt caching, server-side refusal fallback) |
 | `app/tools/registry.py` | Typed tools (Pydantic). Tools marked `needs_approval` only file a pending action |
 | `app/approvals/` | Approval queue with per-tool approver role, and the audit trail |
@@ -222,7 +243,7 @@ re-checks the calendar before booking.
 - **Inbox polling:** the Inbox agent reads replies when asked; add a scheduled job (or Graph/Gmail push notifications) so replies are handled as they arrive.
 - **Email and calendar connectors** are tested against simulated APIs only; check each against a real tenant before use.
 - **HR console UI** (React) and Cloud Run / Cloud Tasks deployment.
-- **Model choice:** defaults to `claude-opus-5-5`. The cost plan assumed Sonnet/Haiku; set `CLAUDE_MODEL` to change it and compare on an eval set first.
+- **Model choice:** defaults to `claude-opus-5-5`. Other providers work through the OpenAI-compatible adapter but haven't been run end to end on real hiring requests; check each on practice requests first.
 
 ## License
 

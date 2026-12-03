@@ -41,7 +41,9 @@ from app.hr_agent.tools import build_registry, check_draft
 from app.llm.demo import DemoProvider
 from app.llm.fake import OfflineProvider
 from app.llm.gateway import ClaudeProvider, LLMProvider, MissingKeyError
-from app.llm.keys import LLMKeySettings
+from app.llm.keys import LLMSettings
+from app.llm.openai_compat import OpenAICompatProvider, ProviderError
+from app.llm.router import LLMRouter
 from app.tools.registry import ToolContext, ToolError
 from app.tools.roles import Actor, Role
 
@@ -125,8 +127,13 @@ class SetupIn(BaseModel):
     password: str = Field(max_length=200)
 
 
-class LLMKeyIn(BaseModel):
-    api_key: str = Field(max_length=400)
+class LLMIn(BaseModel):
+    provider: str | None = Field(None, max_length=40)
+    model: str | None = Field(None, max_length=200)
+    base_url: str | None = Field(None, max_length=300)
+    api_key: str | None = Field(None, max_length=400)
+    price_in: float | None = Field(None, description="USD per million input tokens, for cost tracking")
+    price_out: float | None = Field(None, description="USD per million output tokens")
 
 
 class UserPatch(BaseModel):
@@ -162,10 +169,11 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
                secret_store: SecretStore | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     secrets = secret_store or default_secret_store(settings)
-    llm_keys = LLMKeySettings(secrets)
+    llm_keys = LLMSettings(secrets, settings.claude_model)
     if provider is None:
+        # LLM_PROVIDER=claude (or live): the real model an HR admin picks in Settings → AI model.
         provider = {"offline": OfflineProvider, "demo": lambda: DemoProvider(settings.demo_delay_seconds)}.get(
-            settings.llm_provider, lambda: ClaudeProvider(settings.claude_model, settings.claude_effort, key_source=llm_keys.key))()
+            settings.llm_provider, lambda: LLMRouter(llm_keys, ClaudeProvider, OpenAICompatProvider, settings.claude_effort))()
     services = services or build_services(settings, BoardConnections(secrets, *default_board_stores(settings)))
 
     def use_hiring(connector, spec) -> None:
@@ -205,7 +213,7 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
     use_mail(*(email_settings.active_connector() or (None, None)))
     use_calendar(*(calendar_settings.active_connector() or (None, None)))
 
-    importer = JDImporter(model=provider.model, provider=provider) if isinstance(provider, ClaudeProvider) else JDImporter()
+    importer = JDImporter(model=provider.model, provider=provider) if hasattr(provider, "ready") and hasattr(type(provider), "client") else JDImporter()
     registry = build_registry()
     coordinator, _ = build_team(registry)
     runs = RunStore()
@@ -359,9 +367,10 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
             try:
                 turn = await run_turn(provider, registry, SYSTEM_PROMPT, session["messages"],
                                       ToolContext(actor, services, approvals), settings.max_agent_steps)
-            except MissingKeyError as e:
-                session["messages"].pop()
-                raise HTTPException(503, str(e)) from e
+            except (MissingKeyError, ProviderError) as e:
+                if session["messages"] and session["messages"][-1].get("role") == "user":
+                    session["messages"].pop()
+                raise HTTPException(503 if isinstance(e, MissingKeyError) else 502, str(e)) from e
         return {"session_id": session_id, "reply": turn.reply, "stop_reason": turn.stop_reason, "tool_calls": turn.tool_calls,
                 "pending_approvals": [c["pending_approval_id"] for c in turn.tool_calls if c["pending_approval_id"]]}
 
@@ -388,8 +397,9 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
                     turn = await run_turn(provider, coordinator, COORDINATOR_PROMPT, session["messages"], ctx, settings.max_agent_steps)
                     await run.emit("reply", agent="coordinator", text=turn.reply)
                     await run.finish("done", turn.reply)
-                except MissingKeyError as e:
-                    session["messages"].pop()  # let them ask again once the key is in
+                except (MissingKeyError, ProviderError) as e:
+                    if session["messages"] and session["messages"][-1].get("role") == "user" and session["messages"][-1].get("content") == body.message:
+                        session["messages"].pop()  # let them ask again once the model is set up
                     await run.emit("error", message=str(e))
                     await run.finish("failed")
                 except Exception as e:  # report, don't hide: the console shows it
@@ -547,8 +557,9 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
 
     def llm_view() -> dict[str, Any]:
         ready = provider.ready() if hasattr(provider, "ready") else True
-        return {**llm_keys.view(), "model": getattr(provider, "model", None), "mode": settings.llm_provider,
-                "ready": ready, "uses_key": hasattr(provider, "check")}
+        return {"model": getattr(provider, "model", None) or "", **(llm_keys.view() if isinstance(provider, LLMRouter) else
+                {k: v for k, v in llm_keys.view().items() if k != "model"}), "mode": settings.llm_provider,
+                "ready": ready, "uses_key": hasattr(provider, "check"), "switchable": isinstance(provider, LLMRouter)}
 
     @app.get("/hr/settings/llm")
     async def get_llm(request: Request, actor: Actor = Depends(settings_reader)) -> dict[str, Any]:
@@ -556,12 +567,12 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
         return {**llm_view(), "can_edit": local}
 
     @app.put("/hr/settings/llm")
-    async def save_llm(body: LLMKeyIn, actor: Actor = Depends(settings_writer)) -> dict[str, Any]:
+    async def save_llm(body: LLMIn, actor: Actor = Depends(settings_writer)) -> dict[str, Any]:
         try:
-            llm_keys.save(body.api_key, by=actor.id)
+            v = llm_keys.update(body.model_dump(exclude_unset=True), by=actor.id)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
-        audit.record(actor.id, "integration.llm.saved")  # never the key
+        audit.record(actor.id, "integration.llm.saved", provider=v["provider"], model=v["model"], key_changed=bool(body.api_key))  # never the key
         return llm_view()
 
     @app.post("/hr/settings/llm/test")
@@ -573,9 +584,12 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
         return r
 
     @app.delete("/hr/settings/llm")
-    async def delete_llm(actor: Actor = Depends(settings_writer)) -> dict[str, Any]:
-        llm_keys.delete()
-        audit.record(actor.id, "integration.llm.removed")
+    async def delete_llm(provider_id: str | None = None, actor: Actor = Depends(settings_writer)) -> dict[str, Any]:
+        from app.llm.keys import PROVIDERS
+        if provider_id is not None and provider_id not in PROVIDERS:
+            raise HTTPException(404, f"No provider {provider_id}")
+        llm_keys.delete_key(provider_id)
+        audit.record(actor.id, "integration.llm.removed", provider=provider_id or llm_keys.spec().id)
         return llm_view()
 
     # ---- Naukri Resdex (HR admins) ----

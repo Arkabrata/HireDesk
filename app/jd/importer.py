@@ -142,7 +142,7 @@ class JDImporter:
 
     async def _claude(self, text: str) -> tuple[dict[str, Any], float | None]:
         response = await self.client.messages.create(
-            model=self.model,
+            model=getattr(self.provider, "model", None) or self.model,
             max_tokens=16000,
             system=SYSTEM,
             messages=[{"role": "user", "content": f"<job_description>\n{text}\n</job_description>"}],

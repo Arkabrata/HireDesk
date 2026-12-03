@@ -44,6 +44,9 @@ def usage_of(response: Any, fallback_model: str = "unknown") -> CallUsage | None
         cache_write_tokens=getattr(u, "cache_creation_input_tokens", 0) or 0,
     )
     price = PRICES_PER_MTOK.get(call.model)
+    custom = getattr(response, "price_per_mtok", None)  # (input, output) an HR admin entered for a non-Claude model
+    if not price and custom:
+        price = (custom[0], custom[1], custom[0], custom[0])
     if price:
         p_in, p_out, p_read, p_write = price
         call.cost_usd = (call.input_tokens * p_in + call.output_tokens * p_out

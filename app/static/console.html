@@ -442,7 +442,7 @@ dialog::backdrop { background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(4p
     </form>
   </dialog>
 
-  <div class="banner" id="keyBanner" hidden style="margin-bottom:14px">The agents need a Claude API key before they can work. <span id="keyBannerAct"></span></div>
+  <div class="banner" id="keyBanner" hidden style="margin-bottom:14px">The agents need an AI model set up before they can work. <span id="keyBannerAct"></span></div>
 
   <div class="grid">
     <section class="panel req" aria-labelledby="req-h">
@@ -533,11 +533,21 @@ dialog::backdrop { background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(4p
     <div class="banner" id="setBanner" hidden></div>
 
     <article class="panel integ" id="llmBox" aria-labelledby="llm-h">
-      <div class="integ-head"><div><h3 id="llm-h">AI model</h3><p>The agents run on Claude. Paste an API key from the Anthropic Console (Settings → API keys). It's kept on this server and never shown again.</p></div></div>
-      <p class="hint" id="llmState" style="margin:0 0 10px"></p>
+      <div class="integ-head"><div><h3 id="llm-h">AI model</h3><p>Choose the model the agents run on. Keys are kept on this server and never shown again.</p></div></div>
+      <p class="hint" id="llmState" style="margin:0 0 10px;font-size:13px"></p>
       <form class="form" id="llmForm" autocomplete="off">
-        <div class="field full"><label for="llmKey">Anthropic API key</label><input type="password" id="llmKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></div>
-        <div class="form-acts full"><button class="btn primary" type="submit">Save key</button><button class="btn" type="button" id="llmTest">Test connection</button><button class="btn" type="button" id="llmRemove" hidden>Remove key</button><span class="msg" id="llmMsg" role="status"></span></div>
+        <div class="field"><label for="llmProv">Provider</label><select id="llmProv"></select></div>
+        <div class="field"><label for="llmModel">Model</label><input type="text" id="llmModel" list="llmModels" spellcheck="false" autocomplete="off"><datalist id="llmModels"></datalist><span class="help" id="llmModelHelp"></span></div>
+        <div class="field full" id="llmUrlField" hidden><label for="llmUrl">API address</label><input type="text" id="llmUrl" spellcheck="false" placeholder="https://…/v1"><span class="help">The base URL that ends before /chat/completions.</span></div>
+        <div class="field full"><label for="llmKey" id="llmKeyLabel">API key</label><input type="password" id="llmKey" autocomplete="off" spellcheck="false"><span class="help" id="llmKeyHelp"></span></div>
+        <details class="full" id="llmPrices" hidden><summary>Cost tracking (optional)</summary>
+          <div class="form" style="margin-top:10px">
+            <div class="field"><label for="llmPin">Input price, US$ per million tokens</label><input type="number" id="llmPin" min="0" step="0.01"></div>
+            <div class="field"><label for="llmPout">Output price, US$ per million tokens</label><input type="number" id="llmPout" min="0" step="0.01"></div>
+          </div><p class="hint" style="margin:6px 0 0">From the provider's price list. Without them, runs show tokens but no cost.</p>
+        </details>
+        <div class="banner full" id="llmWarn" hidden>HireDesk's agents were built and checked on Claude. Try another model on a practice request first: weaker models can stop early, misread tool results or repeat steps. Approvals still guard every post, email and booking whatever the model.</div>
+        <div class="form-acts full"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" id="llmTest">Test connection</button><button class="btn" type="button" id="llmRemove" hidden>Remove key</button><span class="msg" id="llmMsg" role="status"></span></div>
       </form>
     </article>
 
@@ -1311,38 +1321,71 @@ dialog::backdrop { background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(4p
     if (!canEdit) form.querySelectorAll("input, select, button").forEach(el => el.disabled = true);
   }
 
-  // ---------- settings: AI model key ----------
+  // ---------- settings: AI model (provider, model, key) ----------
+  let llmView = null;
+  const $l = id => document.getElementById(id);
+  function llmSpec(id) { return llmView.providers.find(p => p.id === id); }
+  function llmShowProvider(id, keepValues) {
+    const p = llmSpec(id), current = id === llmView.provider;
+    $l("llmModels").innerHTML = p.models.map(m => `<option value="${esc(m)}">`).join("");
+    if (!keepValues) { $l("llmModel").value = current ? llmView.model : ""; $l("llmUrl").value = current ? llmView.base_url : ""; }
+    $l("llmModel").placeholder = p.models[0] || "Model id from the provider's docs";
+    $l("llmModelHelp").textContent = p.models.length ? "Pick one or type another model id." : "Type the model id exactly as the provider lists it.";
+    $l("llmUrlField").hidden = !!p.fixed_url || p.kind === "anthropic";
+    $l("llmPrices").hidden = p.kind === "anthropic";
+    $l("llmWarn").hidden = p.kind === "anthropic";
+    $l("llmKeyLabel").textContent = p.key_required ? "API key" : "API key (if the server needs one)";
+    $l("llmKeyHelp").textContent = `${p.key_help}.` + (p.key_saved ? " A key is saved; leave blank to keep it." : p.env ? ` Or set ${p.env} on the server.` : "");
+    $l("llmKey").placeholder = p.key_saved ? "••••••••" : "";
+    $l("llmRemove").hidden = !p.key_saved;
+    if (current) { $l("llmPin").value = llmView.price_in ?? ""; $l("llmPout").value = llmView.price_out ?? ""; }
+    else if (!keepValues) { $l("llmPin").value = ""; $l("llmPout").value = ""; }
+  }
   function renderLLM(v) {
-    const st = document.getElementById("llmState");
+    llmView = v;
     const when = v.saved_at ? new Date(v.saved_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
-    st.textContent = !v.uses_key ? `This server runs with LLM_PROVIDER=${v.mode}, so the agents don't use a key. Set it to claude to use Claude.`
-      : v.source === "settings" ? `A key is saved${v.saved_by ? ` (by ${v.saved_by}${when ? `, ${when}` : ""})` : ""}. The agents use ${v.model}.`
-      : v.source === "environment" ? `Using ANTHROPIC_API_KEY from the server's environment. A key saved here takes its place.`
-      : v.ready ? "Using the server's own Anthropic sign-in. A key saved here takes its place." : "No key yet. The agents can't work until one is saved.";
-    document.getElementById("llmRemove").hidden = !v.saved;
-    document.querySelectorAll("#llmForm input, #llmForm button").forEach(x => x.disabled = !v.can_edit);
+    const using = `The agents use ${v.model || "no model yet"} on ${v.provider_name}`;
+    $l("llmState").textContent = !v.uses_key ? `This server runs with LLM_PROVIDER=${v.mode}, so no model is called. Set it to claude to use a real model.`
+      : v.source === "settings" ? `${using}, with a key saved${v.saved_by ? ` by ${v.saved_by}${when ? `, ${when}` : ""}` : ""}.`
+      : v.source === "environment" ? `${using}, with the key from the server's environment. A key saved here takes its place.`
+      : v.ready ? `${using}.` : `${using}, but it isn't set up yet: add its key below.`;
+    $l("llmProv").innerHTML = v.providers.map(p => `<option value="${esc(p.id)}"${p.id === v.provider ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+    llmShowProvider(v.provider, false);
+    $l("llmKey").value = "";
+    const editable = v.can_edit !== false && v.switchable !== false;
+    document.querySelectorAll("#llmForm input, #llmForm select, #llmForm button").forEach(x => x.disabled = !editable);
+    if (v.can_edit !== false && !v.switchable) { $l("llmTest").disabled = false; }
     showKeyBanner(v.ready);
   }
-  const llmMsg = (x, k = "") => { const m = document.getElementById("llmMsg"); m.textContent = x; m.className = "msg " + k; };
-  document.getElementById("llmForm").addEventListener("submit", async ev => {
-    ev.preventDefault(); const inp = document.getElementById("llmKey");
+  $l("llmProv").addEventListener("change", ev => { llmShowProvider(ev.target.value, false); llmMsg(""); });
+  const llmMsg = (x, k = "") => { const m = $l("llmMsg"); m.textContent = x; m.className = "msg " + k; };
+  const num = id => $l(id).value === "" ? null : Number($l(id).value);
+  $l("llmForm").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const p = llmSpec($l("llmProv").value), body = { provider: p.id, model: $l("llmModel").value.trim() };
+    if (!p.fixed_url && p.kind !== "anthropic") body.base_url = $l("llmUrl").value.trim();
+    if ($l("llmKey").value) body.api_key = $l("llmKey").value;
+    if (p.kind !== "anthropic") { body.price_in = num("llmPin"); body.price_out = num("llmPout"); }
     llmMsg("Saving…");
-    try { const v = await call("PUT", "/hr/settings/llm", { api_key: inp.value }); inp.value = ""; renderLLM({ ...v, can_edit: true });
-          llmMsg("Saved. Testing…"); const r = await call("POST", "/hr/settings/llm/test"); llmMsg(r.message, r.ok ? "ok" : "bad"); }
+    try { renderLLM({ ...(await call("PUT", "/hr/settings/llm", body)), can_edit: true, switchable: true });
+          llmMsg("Saved. Testing…"); const r = await call("POST", "/hr/settings/llm/test"); llmMsg(r.message, r.ok ? "ok" : "bad");
+          renderLLM({ ...(await call("GET", "/hr/settings/llm")) }); llmMsg(r.message, r.ok ? "ok" : "bad"); }
     catch (e) { llmMsg(e.message, "bad"); }
   });
-  document.getElementById("llmTest").addEventListener("click", async () => {
+  $l("llmTest").addEventListener("click", async () => {
     llmMsg("Testing…"); try { const r = await call("POST", "/hr/settings/llm/test"); llmMsg(r.message, r.ok ? "ok" : "bad"); } catch (e) { llmMsg(e.message, "bad"); }
   });
-  document.getElementById("llmRemove").addEventListener("click", async () => {
-    if (!confirm("Remove the saved API key? The agents stop working until a new one is saved.")) return;
-    try { renderLLM({ ...(await call("DELETE", "/hr/settings/llm")), can_edit: true }); llmMsg("Removed.", "ok"); } catch (e) { llmMsg(e.message, "bad"); }
+  $l("llmRemove").addEventListener("click", async () => {
+    const p = llmSpec($l("llmProv").value);
+    if (!confirm(`Remove the saved ${p.name} key?` + (p.id === llmView.provider ? " The agents stop working until a new one is saved." : ""))) return;
+    try { const v = await call("DELETE", `/hr/settings/llm?provider_id=${encodeURIComponent(p.id)}`); renderLLM({ ...(await call("GET", "/hr/settings/llm")) }); $l("llmProv").value = p.id; llmShowProvider(p.id, false); llmMsg("Removed.", "ok"); }
+    catch (e) { llmMsg(e.message, "bad"); }
   });
   function showKeyBanner(ready) {
     const b = document.getElementById("keyBanner"); b.hidden = ready !== false;
     const act = document.getElementById("keyBannerAct");
-    if (me && me.role === "hr_admin") { act.innerHTML = '<a href="#" id="keyGo">Add it in Settings → AI model</a>.'; document.getElementById("keyGo").onclick = ev => { ev.preventDefault(); NAV.settings.click(); }; }
-    else act.textContent = "Ask an HR admin to add it in Settings → AI model.";
+    if (me && me.role === "hr_admin") { act.innerHTML = '<a href="#" id="keyGo">Set it up in Settings → AI model</a>.'; document.getElementById("keyGo").onclick = ev => { ev.preventDefault(); NAV.settings.click(); }; }
+    else act.textContent = "Ask an HR admin to set it up in Settings → AI model.";
   }
 
   // ---------- settings: Naukri Resdex ----------

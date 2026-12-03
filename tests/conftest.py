@@ -24,6 +24,12 @@ class NoNetworkClaude:
         raise AssertionError("A test tried to call the real Claude API. Pass provider= to create_app.")
 
 
+class NoNetworkOpenAI(NoNetworkClaude):
+    """Stands in for OpenAICompatProvider in tests for the same reason."""
+
+    model = ""
+
+
 @pytest.fixture(autouse=True)
 def isolated_storage(monkeypatch):
     """Never read or write the real .secrets/ or .data/, and never call Claude, during tests."""
@@ -39,4 +45,7 @@ def isolated_storage(monkeypatch):
     monkeypatch.setattr(services, "default_drafts_store", lambda settings: MemoryJsonStore())
     monkeypatch.setattr(services, "default_pipeline_stores", lambda settings: (MemoryJsonStore(), MemoryJsonStore()))
     monkeypatch.setattr(main, "ClaudeProvider", NoNetworkClaude)
+    monkeypatch.setattr(main, "OpenAICompatProvider", NoNetworkOpenAI)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
