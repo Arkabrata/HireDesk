@@ -442,6 +442,7 @@ dialog::backdrop { background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(4p
     </form>
   </dialog>
 
+  <div class="banner" id="demoBanner" hidden style="margin-bottom:14px"><b>Public demo.</b> The agents follow a script with sample data, nothing is sent anywhere, and settings are read-only. It resets now and then. <a href="https://github.com/Arkabrata/HireDesk#-quick-start">Run your own</a> to connect real systems.</div>
   <div class="banner" id="keyBanner" hidden style="margin-bottom:14px">The agents need an AI model set up before they can work. <span id="keyBannerAct"></span></div>
 
   <div class="grid">
@@ -916,41 +917,51 @@ dialog::backdrop { background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(4p
     }
   }
 
+  let currentRun = null;
+  async function readSSE(r) {
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const data = chunk.split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).join("\n");
+        if (!data) continue;
+        const e = JSON.parse(data);
+        if (e.type === "run_created") { currentRun = e.run_id; sessionId = e.session_id; document.getElementById("runid").textContent = e.run_id; continue; }
+        handle(e);
+      }
+    }
+  }
+
+  // Reconnect to a run whose stream dropped, from the last event seen.
   async function stream(runId) {
     live = true; conn.textContent = "Live"; conn.className = "conn live";
     for (let attempt = 0; live && attempt < 20; attempt++) {
       try {
         const r = await fetch(`/hr/runs/${runId}/events?after=${lastSeq}`, { headers: authHeaders() });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const reader = r.body.getReader(), dec = new TextDecoder();
-        let buf = "";
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          let i;
-          while ((i = buf.indexOf("\n\n")) >= 0) {
-            const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
-            const data = chunk.split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).join("\n");
-            if (data) handle(JSON.parse(data));
-          }
-        }
+        await readSSE(r);
         if (!live) return;
       } catch (err) { conn.textContent = "Reconnecting…"; conn.className = "conn"; }
       await new Promise(res => setTimeout(res, 1000));
     }
+    if (live) { live = false; showAnswer("Lost touch with this run. Refresh the page; approved actions still went through.", true); sendBtn.disabled = false; conn.textContent = "Idle"; }
   }
 
   async function send() {
     const message = reqEl.value.trim(); if (!message) return;
-    sendBtn.disabled = true; resetView(); lastSeq = -1;
+    sendBtn.disabled = true; resetView(); lastSeq = -1; currentRun = null;
     try {
-      const r = await fetch("/hr/runs", { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ message, session_id: sessionId }) });
-      const body = await r.json();
-      if (!r.ok) throw new Error(body.detail || `HTTP ${r.status}`);
-      sessionId = body.session_id;
-      document.getElementById("runid").textContent = body.run_id;
-      stream(body.run_id);
+      // The run streams back in this same response, so it stays on one server even on serverless hosts.
+      const r = await fetch("/hr/runs/stream", { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ message, session_id: sessionId }) });
+      if (!r.ok) { const body = await r.json().catch(() => ({})); throw new Error(body.detail || `HTTP ${r.status}`); }
+      live = true; conn.textContent = "Live"; conn.className = "conn live";
+      try { await readSSE(r); } catch (err) { /* dropped: reconnect below */ }
+      if (live && currentRun) stream(currentRun);
     } catch (e) { showAnswer(`Couldn't start the run: ${e.message}`, true); sendBtn.disabled = false; }
   }
 
@@ -1529,7 +1540,8 @@ dialog::backdrop { background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(4p
     systemName = name;
     const ext = exts.hrms; if (ext) ext.title.textContent = short(name.replace(/^practice hiring system$/i, "Practice HRMS").replace(/^Practice$/, "Practice HRMS"), 18);
   }
-  fetch("/hr/system", { headers: authHeaders() }).then(r => r.ok ? r.json() : null).then(b => { if (b) { setSystemName(b.hiring_system.name); systemLLMReady = b.llm_ready; showKeyBanner(b.llm_ready); } }).catch(() => {});
+  fetch("/hr/system", { headers: authHeaders() }).then(r => r.ok ? r.json() : null).then(b => { if (b) { setSystemName(b.hiring_system.name); systemLLMReady = b.llm_ready; showKeyBanner(b.llm_ready);
+    if (b.demo) { document.getElementById("demoBanner").hidden = false; document.getElementById("pwBtn").hidden = true; } } }).catch(() => {});
 
   // ---------- pipeline ----------
   const pp = { jobs: document.getElementById("ppJobs"), main: document.getElementById("ppMain"), selected: null };

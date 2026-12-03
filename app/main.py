@@ -170,6 +170,8 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
     settings = settings or Settings.from_env()
     secrets = secret_store or default_secret_store(settings)
     llm_keys = LLMSettings(secrets, settings.claude_model)
+    if provider is None and settings.demo_mode:
+        provider = DemoProvider(settings.demo_delay_seconds)  # a public demo never calls a paid model
     if provider is None:
         # LLM_PROVIDER=claude (or live): the real model an HR admin picks in Settings → AI model.
         provider = {"offline": OfflineProvider, "demo": lambda: DemoProvider(settings.demo_delay_seconds)}.get(
@@ -224,12 +226,22 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
     locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     app = FastAPI(title="HireDesk HR Agent", version="0.1.0")
-    users = UserStore(default_user_store(settings))
+    users = UserStore(default_user_store(settings), settings.session_secret)
     users.ensure_admin(settings.admin_email, settings.admin_password)
     app.state.users, app.state.settings = users, settings
     app.state.services, app.state.approvals, app.state.audit, app.state.runs = services, approvals, audit, runs
     app.state.hiring_settings = hiring_settings
     app.state.email_settings, app.state.calendar_settings = email_settings, calendar_settings
+
+    if settings.demo_mode:
+        # Practice job boards and a sample company, so "Hire for 3 stores" posts somewhere on first try.
+        if not services.boards.company().get("name"):
+            services.boards.save_company(CompanyIn(name="Saffron Street", website="https://www.example.com", careers_url="https://careers.example.com"))
+        for bid in ("naukri", "indeed", "linkedin"):
+            if not services.boards.saved(bid):
+                services.boards.save(bid, {"mode": "practice"}, by="demo")
+
+    DEMO_LOCKED = "This is the public demo, so settings, users and passwords can't be changed. Run HireDesk yourself to try them."
 
     # ---- sign-in ----
 
@@ -269,6 +281,8 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
 
     @app.post("/auth/password")
     async def change_password(body: PasswordIn, actor: Actor = Depends(current_actor)) -> dict[str, Any]:
+        if settings.demo_mode:
+            raise HTTPException(403, DEMO_LOCKED)
         u = users.get(actor.id)
         if u is None:
             raise HTTPException(400, "This account can't change its password here.")
@@ -288,11 +302,16 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
     @app.get("/auth/setup")
     async def setup_state(request: Request) -> dict[str, Any]:
         """First start with no users: the sign-in page offers to create the first HR admin."""
+        if settings.demo_mode:
+            # The demo account is public on purpose; it can't change anything that matters.
+            return {"needs_setup": False, "allowed": False, "demo_login": {"email": settings.admin_email, "password": settings.admin_password}}
         return {"needs_setup": users.empty(), "allowed": users.empty() and is_local(request)}
 
     @app.post("/auth/setup", status_code=201)
     async def first_admin(body: SetupIn, request: Request) -> Any:
         from fastapi.responses import JSONResponse
+        if settings.demo_mode:
+            raise HTTPException(403, DEMO_LOCKED)
         if not users.empty():
             raise HTTPException(409, "This server already has an HR admin. Sign in instead.")
         if not is_local(request):
@@ -329,6 +348,8 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
 
     @app.post("/hr/settings/users", status_code=201)
     async def add_user(body: UserIn, actor: Actor = Depends(admin_only)) -> dict[str, Any]:
+        if settings.demo_mode:
+            raise HTTPException(403, DEMO_LOCKED)
         try:
             u = users.create(body.email, body.name, body.role, body.password, must_change=True)
         except ValueError as e:
@@ -338,6 +359,8 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
 
     @app.patch("/hr/settings/users/{email}")
     async def edit_user(email: str, body: UserPatch, actor: Actor = Depends(admin_only)) -> dict[str, Any]:
+        if settings.demo_mode:
+            raise HTTPException(403, DEMO_LOCKED)
         try:
             u = users.update(email, role=body.role, active=body.active, name=body.name)
             if body.password:
@@ -375,6 +398,21 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
                 "pending_approvals": [c["pending_approval_id"] for c in turn.tool_calls if c["pending_approval_id"]]}
 
     # ---- agent team runs, watched live from the console ----
+
+    @app.post("/hr/runs/stream")
+    async def start_run_streamed(body: RunIn, actor: Actor = Depends(current_actor)) -> StreamingResponse:
+        """Start a run and stream its events in the same response. On serverless hosts this keeps the run
+        and its events on one instance for as long as the request is open."""
+        started = await start_run(body, actor)
+        run = runs.get(started["run_id"])
+
+        async def sse():
+            first = {"seq": -1, "type": "run_created", "run_id": run.id, "session_id": started["session_id"]}
+            yield f"event: run_created\ndata: {json.dumps(first)}\n\n"
+            async for e in run.stream(-1):
+                yield f"id: {e['seq']}\nevent: {e['type']}\ndata: {json.dumps(e, default=str, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(sse(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.post("/hr/runs", status_code=202)
     async def start_run(body: RunIn, actor: Actor = Depends(current_actor)) -> dict[str, Any]:
@@ -542,6 +580,8 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
         return actor
 
     def settings_writer(request: Request, actor: Actor = Depends(settings_reader)) -> Actor:
+        if settings.demo_mode:
+            raise HTTPException(403, DEMO_LOCKED)
         # Dev sign-in lets anyone claim HR admin, so changes are accepted only from this machine.
         # TODO: once SSO is wired, check the SSO session instead and drop this host check.
         if settings.dev_header_auth and (request.client.host if request.client else "") not in LOCAL_HOSTS:
@@ -873,7 +913,7 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
         """What the console shows everyone: which hiring system the agents use."""
         return {"hiring_system": {"id": services.hiring_id, "name": services.hiring_name},
                 "boards_connected": services.boards.connected(), "mail": services.mail_name, "calendar": services.calendar_name,
-                "llm_ready": provider.ready() if hasattr(provider, "ready") else True}
+                "llm_ready": provider.ready() if hasattr(provider, "ready") else True, "demo": settings.demo_mode}
 
     @app.get("/hr/approvals")
     async def list_approvals(status: ApprovalStatus | None = ApprovalStatus.pending, actor: Actor = Depends(current_actor)) -> list[dict[str, Any]]:

@@ -69,6 +69,15 @@ button:disabled { opacity: .6; cursor: default; }
 </main>
 <script>
   fetch("/auth/setup").then(r => r.ok ? r.json() : null).then(s => {
+    if (s && s.demo_login && s.demo_login.email) {
+      const d = s.demo_login, note = document.querySelector(".foot");
+      note.innerHTML = "";
+      note.append("Public demo: sign in with ");
+      const code = (t) => { const c = document.createElement("code"); c.textContent = t; return c; };
+      note.append(code(d.email), " / ", code(d.password));
+      document.getElementById("email").value = d.email; document.getElementById("password").value = d.password;
+      return;
+    }
     if (!s || !s.needs_setup) return;
     document.querySelector(".brand h1").textContent = "Set up HireDesk";
     document.getElementById("f").hidden = true;

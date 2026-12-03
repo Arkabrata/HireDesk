@@ -7,8 +7,10 @@ users in Postgres and sessions in Redis, or sign in with Google Workspace / Micr
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import json
 import secrets
 import time
 from collections import defaultdict
@@ -53,10 +55,14 @@ class Session:
 
 
 class UserStore:
-    def __init__(self, store: JsonStore) -> None:
+    """Session tokens are signed (HMAC-SHA256), not looked up, so any server instance can check them.
+    Ending a user's sessions bumps their session version; signing out revokes that one token here."""
+
+    def __init__(self, store: JsonStore, secret: str | None = None) -> None:
         self.store = store
         self.data: dict[str, Any] = store.load() or {"users": {}}
-        self.sessions: dict[str, Session] = {}
+        self.secret = (secret or secrets.token_urlsafe(32)).encode()
+        self.revoked: set[str] = set()
         self.failures: dict[str, list[float]] = defaultdict(list)
 
     def _save(self) -> None:
@@ -139,26 +145,39 @@ class UserStore:
         self.failures.pop(key, None)
         u["last_login"] = datetime.now(timezone.utc).isoformat()
         self._save()
-        token = secrets.token_urlsafe(32)
-        s = Session(token, u["email"], time.time() + SESSION_HOURS * 3600)
-        self.sessions[hashlib.sha256(token.encode()).hexdigest()] = s
-        return s
+        expires = time.time() + SESSION_HOURS * 3600
+        return Session(self._token(u["email"], u.get("session_version", 0), expires), u["email"], expires)
+
+    def _sign(self, payload: str) -> str:
+        return hmac.new(self.secret, payload.encode(), hashlib.sha256).hexdigest()
+
+    def _token(self, email: str, version: int, expires: float) -> str:
+        payload = base64.urlsafe_b64encode(json.dumps([email, version, int(expires), secrets.token_hex(8)]).encode()).decode()
+        return f"{payload}.{self._sign(payload)}"
 
     def session_user(self, token: str | None) -> dict[str, Any] | None:
-        if not token:
+        if not token or "." not in token or token in self.revoked:
             return None
-        key = hashlib.sha256(token.encode()).hexdigest()
-        s = self.sessions.get(key)
-        if s is None or s.expires < time.time():
-            self.sessions.pop(key, None)
+        payload, sig = token.rsplit(".", 1)
+        if not hmac.compare_digest(sig, self._sign(payload)):
             return None
-        u = self.get(s.email)
-        return u if u and u["active"] else None
+        try:
+            email, version, expires, _ = json.loads(base64.urlsafe_b64decode(payload.encode()))
+        except (ValueError, TypeError):
+            return None
+        if expires < time.time():
+            return None
+        u = self.get(email)
+        if not u or not u["active"] or u.get("session_version", 0) != version:
+            return None
+        return u
 
     def sign_out(self, token: str | None) -> None:
         if token:
-            self.sessions.pop(hashlib.sha256(token.encode()).hexdigest(), None)
+            self.revoked.add(token)
 
     def end_sessions(self, email: str) -> None:
-        for k in [k for k, s in self.sessions.items() if s.email == email]:
-            self.sessions.pop(k)
+        u = self.get(email)
+        if u is not None:
+            u["session_version"] = u.get("session_version", 0) + 1
+            self._save()

@@ -1,4 +1,4 @@
-<img src="docs/banner.jpg" alt="HireDesk: the open-source AI hiring team for HR, from job post to booked interview" width="100%">
+<a href="https://hiredesk-phi.vercel.app"><img src="docs/banner.jpg" alt="HireDesk: the open-source AI hiring team for HR, from job post to booked interview" width="100%"></a>
 
 <p align="center">
   <a href="https://github.com/Arkabrata/HireDesk/actions/workflows/ci.yml"><img src="https://github.com/Arkabrata/HireDesk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -11,14 +11,15 @@
 </p>
 
 <h3 align="center">
-  <a href="#-quick-start">Quick start</a>
+  <a href="https://hiredesk-phi.vercel.app">▶ Try the live demo</a>
+  &nbsp;·&nbsp; <a href="#-quick-start">Quick start</a>
   &nbsp;·&nbsp; <a href="#-features">Features</a>
   &nbsp;·&nbsp; <a href="#-the-agent-team">Agent team</a>
   &nbsp;·&nbsp; <a href="#-ai-models">AI models</a>
   &nbsp;·&nbsp; <a href="docs/guide.md">Full guide</a>
 </h3>
 
-<p align="center">Try it in a minute with <code>LLM_PROVIDER=demo</code>: no API key, sample data, nothing leaves your machine.</p>
+<p align="center">Demo login: <code>admin@hiredesk.demo</code> / <code>hiredesk-demo</code> · scripted agents, sample data, read-only settings</p>
 
 <br>
 
@@ -179,6 +180,24 @@ Open http://localhost:8000. With no users yet, the sign-in page asks you to **cr
 Demo mode uses scripted decisions with the real tools, approvals and practice connectors, so you can see the whole flow without a key.
 
 <details>
+<summary><b>▲ Deploy on Vercel</b></summary>
+
+<br>
+
+The repo deploys to Vercel as one Python function ([vercel.json](vercel.json)). For a public demo like the one above, set these production environment variables:
+
+| Variable | Value |
+|---|---|
+| `DEMO_MODE` | `true`: scripted agents only, settings and users read-only, practice job boards connected |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The demo login shown on the sign-in page |
+| `SESSION_SECRET` | A long random value, so every server instance accepts the same sign-in |
+| `DATA_DIR`, `SECRETS_DIR` | `/tmp/hiredesk/data`, `/tmp/hiredesk/secrets` |
+
+Vercel runs short-lived instances that don't share memory, so runs, approvals and the pipeline live in each instance and the demo resets when Vercel scales it down. For real use, host it on one long-running server or move that state to Postgres or Redis (see the roadmap).
+
+</details>
+
+<details>
 <summary><b>⚙️ Configuration</b> (environment variables)</summary>
 
 <br>
@@ -196,6 +215,8 @@ Everything is optional. Keys are best entered in **Settings**; `.env` is for ser
 | `APPROVAL_WAIT_SECONDS` | `1800` | How long a run waits for an approval |
 | `MAX_AGENT_STEPS` | `12` | Step limit per agent turn |
 | `USD_TO_INR` | `88` | Exchange rate for showing model cost in rupees |
+| `DEMO_MODE` | `false` | Public demo: scripted agents, read-only settings and users, practice boards |
+| `SESSION_SECRET` | random per start | Signs sign-in cookies; set it when running more than one instance |
 | `DEV_HEADER_AUTH` | `false` | Tests only. Never on a shared server |
 
 </details>
@@ -209,7 +230,7 @@ Everything is optional. Keys are best entered in **Settings**; `.env` is for ser
 .venv/bin/python -m pytest
 ```
 
-126 tests, no network: they never call a real model, job board, HRMS, mailbox or calendar. They cover the agent loop, approvals, fairness guards, every connector against simulated APIs, the model adapter, sign-in, and a check that no API key is committed.
+129 tests, no network: they never call a real model, job board, HRMS, mailbox or calendar. They cover the agent loop, approvals, fairness guards, every connector against simulated APIs, the model adapter, sign-in, and a check that no API key is committed.
 
 </details>
 

@@ -38,6 +38,10 @@ class Settings:
     usd_to_inr: float = 88.0             # for showing model cost in rupees
     # DEV/TESTS ONLY: trust X-User-Id / X-User-Role headers instead of signing in. Never on for a shared server.
     dev_header_auth: bool = field(default_factory=lambda: _bool("DEV_HEADER_AUTH", False))
+    # Public demo: scripted agents only, settings and users read-only, practice job boards connected.
+    demo_mode: bool = field(default_factory=lambda: _bool("DEMO_MODE", False))
+    # Signs session cookies so any server instance can check them (set it on multi-instance hosts such as Vercel).
+    session_secret: str | None = None
     admin_email: str | None = None       # first HR admin, created on first start if there are no users
     admin_password: str | None = None
     use_fake_connectors: bool = True
@@ -62,6 +66,7 @@ class Settings:
             approval_wait_seconds=float(os.getenv("APPROVAL_WAIT_SECONDS", "1800")),
             demo_delay_seconds=float(os.getenv("DEMO_DELAY_SECONDS", "1.2")),
             usd_to_inr=float(os.getenv("USD_TO_INR", "88")),
+            session_secret=os.getenv("SESSION_SECRET") or None,
             admin_email=os.getenv("ADMIN_EMAIL") or None,
             admin_password=os.getenv("ADMIN_PASSWORD") or None,
             use_fake_connectors=_bool("USE_FAKE_CONNECTORS", True),
