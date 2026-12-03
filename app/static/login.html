@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign in · HireDesk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+:root { --bg: #F2F3EF; --surface: #FFFFFF; --surface-2: #E9ECE6; --ink: #16201B; --muted: #5B6760; --line: #D7DCD4;
+  --accent: #1D5C50; --accent-ink: #FFFFFF; --bad: #BE3B27; --bad-soft: #FBE6E1;
+  --f-display: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif; --f-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0F1412; --surface: #161C19; --surface-2: #1D2521; --ink: #E5EBE7; --muted: #98A49D; --line: #2A3430;
+  --accent: #5FBFA9; --accent-ink: #0B1210; --bad: #F2806C; --bad-soft: #33201C; color-scheme: dark; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; display: grid; place-items: center;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 22px; padding-block: 32px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.mark { width: 40px; height: 40px; border-radius: 11px; background: var(--ink); color: var(--bg); display: grid; place-items: center; font-family: var(--f-display); font-weight: 700; }
+.brand h1 { font-family: var(--f-display); font-size: 22px; margin: 0; letter-spacing: -.01em; }
+.brand p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+form { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+label { font-size: 13px; font-weight: 600; display: flex; flex-direction: column; gap: 6px; }
+input { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 10px 12px; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 9px; padding: 11px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+.err { background: var(--bad-soft); color: var(--bad); border-radius: 9px; padding: 9px 12px; font-size: 13.5px; }
+.lead { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.foot { color: var(--muted); font-size: 12.5px; text-align: center; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <div class="mark" aria-hidden="true">HD</div>
+    <div><h1>HireDesk</h1><p>Hiring console</p></div>
+  </div>
+  <form id="setup" novalidate hidden>
+    <p class="lead">First start: create the HR admin account. You can add everyone else from Settings → Users.</p>
+    <label>Your name<input type="text" id="sName" autocomplete="name"></label>
+    <label>Email<input type="email" id="sEmail" autocomplete="username" required></label>
+    <label>Password<input type="password" id="sPw" autocomplete="new-password" required></label>
+    <label>Password again<input type="password" id="sPw2" autocomplete="new-password" required></label>
+    <div class="err" id="sErr" role="alert" hidden></div>
+    <button type="submit" id="sGo">Create admin and sign in</button>
+  </form>
+  <p class="lead" id="setupRemote" hidden>This server has no users yet. Open this page on the computer running the server to create the first HR admin, or set ADMIN_EMAIL and ADMIN_PASSWORD before starting it.</p>
+  <form id="f" novalidate>
+    <label>Email<input type="email" id="email" autocomplete="username" required autofocus></label>
+    <label>Password<input type="password" id="password" autocomplete="current-password" required></label>
+    <div class="err" id="err" role="alert" hidden></div>
+    <button type="submit" id="go">Sign in</button>
+  </form>
+  <p class="foot">Forgot your password? Ask an HR admin to reset it.</p>
+</main>
+<script>
+  fetch("/auth/setup").then(r => r.ok ? r.json() : null).then(s => {
+    if (!s || !s.needs_setup) return;
+    document.getElementById("f").hidden = true;
+    document.querySelector(".foot").hidden = true;
+    if (s.allowed) { document.getElementById("setup").hidden = false; document.getElementById("sEmail").focus(); }
+    else document.getElementById("setupRemote").hidden = false;
+  }).catch(() => {});
+  document.getElementById("setup").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const e = document.getElementById("sErr"), b = document.getElementById("sGo"); e.hidden = true;
+    const email = document.getElementById("sEmail").value.trim(), pw = document.getElementById("sPw").value;
+    const fail = m => { e.textContent = m; e.hidden = false; b.disabled = false; b.textContent = "Create admin and sign in"; };
+    if (!email || !pw) return fail("Enter an email and a password.");
+    if (pw !== document.getElementById("sPw2").value) return fail("The passwords don't match.");
+    b.disabled = true; b.textContent = "Creating…";
+    try {
+      const r = await fetch("/auth/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: pw, name: document.getElementById("sName").value.trim() }) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(Array.isArray(body.detail) ? "Check the fields and try again." : body.detail || "Couldn't create the account.");
+      location.replace("/console#settings");
+    } catch (err) { fail(err.message); }
+  });
+  const f = document.getElementById("f"), err = document.getElementById("err"), go = document.getElementById("go");
+  f.addEventListener("submit", async ev => {
+    ev.preventDefault(); err.hidden = true;
+    const email = document.getElementById("email").value.trim(), password = document.getElementById("password").value;
+    if (!email || !password) { err.textContent = "Enter your email and password."; err.hidden = false; return; }
+    go.disabled = true; go.textContent = "Signing in…";
+    try {
+      const r = await fetch("/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password }) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.detail || "Couldn't sign in.");
+      location.replace("/console");
+    } catch (e) { err.textContent = e.message; err.hidden = false; go.disabled = false; go.textContent = "Sign in"; document.getElementById("password").select(); }
+  });
+</script>
+</body>
+</html>

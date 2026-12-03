@@ -1,0 +1,18 @@
+[project]
+name = "hiredesk"
+version = "0.1.0"
+description = "HireDesk: an open-source AI hiring assistant with an agent team for HR"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.14",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.27",
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

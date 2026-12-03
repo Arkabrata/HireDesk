@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+.secrets/
+.data/
+.DS_Store
+*.tmp
+*.egg-info/
