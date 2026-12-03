@@ -6,11 +6,25 @@ An HR hiring assistant: a team of AI agents recruiters brief in plain language. 
 their replies and books interviews. People approve every post, email and booking, and only recruiters
 shortlist.
 
+![The agent team working on a hire: the Coordinator hands each stage to a specialist, and Posting waits for a person to approve](docs/screenshots/agent-team.png)
+
 The sample data (a made-up fashion retailer, Saffron Street, with five Bengaluru stores) is for trying it
 out; set your own company in Settings → Job boards → Company profile. Emails sign off with that name.
 
-**No keys live in this repository.** Every key (the Claude API key, HRMS, job boards, email, calendar) is
+**No keys live in this repository.** Every key (the AI model, HRMS, job boards, email, calendar) is
 entered by an HR admin in the console's Settings and kept on the server, outside the code.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| **Candidate pipeline.** Each review shows evidence against the job's requirements, never a score. Only a person shortlists. | **Settings → AI model.** Pick Claude, OpenAI, Gemini or any OpenAI-compatible API; keys stay on the server. |
+| ![Candidate pipeline with evidence for each requirement and Shortlist buttons](docs/screenshots/pipeline.png) | ![The AI model settings box with a provider picker, model and API key fields](docs/screenshots/settings-ai-model.png) |
+| **Sign-in.** On first start the same page creates the first HR admin. | **Dark mode.** The console follows the system's light or dark setting. |
+| ![The sign-in page](docs/screenshots/sign-in.png) | ![The agent console in dark mode](docs/screenshots/agent-team-dark.png) |
+
+Screenshots use the built-in demo mode (`LLM_PROVIDER=demo`) and sample data, with Naukri, Indeed and LinkedIn
+connected in practice mode.
 
 ## Run it
 
