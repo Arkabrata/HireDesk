@@ -184,7 +184,7 @@ Demo mode uses scripted decisions with the real tools, approvals and practice co
 
 <br>
 
-The repo deploys to Vercel as one Python function ([vercel.json](vercel.json)). For a public demo like the one above, set these production environment variables:
+The repo deploys to Vercel as one Python function ([vercel.json](vercel.json)). The live demo is connected to this repo, so every push to `main` redeploys it. For a public demo like the one above, set these production environment variables:
 
 | Variable | Value |
 |---|---|
